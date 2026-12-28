@@ -8,6 +8,7 @@ Notable changes are recorded here starting with version 2.0.0. Earlier release n
 
 - Filter FSEvents changes outside the native callback, so that a slow path filter does not make macOS drop changes. When the queue in between is full, changed files are recovered by a scan of their directory, and removals and renames wait for space.
 - Reissue `ReadDirectoryChangesW` before the path filters see the completed read, so that Windows does not drop changes while a filter runs. Completed reads wait in a bounded queue; when it is full, one overflow event per root follows after it has drained.
+- Report an inotify or fanotify queue overflow after the watches have been rebuilt, not before. A consumer that rescans on the event could miss changes made during the rebuild.
 - Limit the directories that wait for a recovery scan. A burst below one directory becomes one scan of that directory.
 
 ### Performance
