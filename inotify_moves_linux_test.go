@@ -99,6 +99,17 @@ func TestInotifyMoveSelfWithoutParentDropsSubtree(t *testing.T) {
 	require.Empty(t, p.wds)
 }
 
+func TestInotifyDeletedDirectoryDropsOnlyItsWatch(t *testing.T) {
+	w := &watcher{}
+	p := &inotify{fd: -1, wds: map[int]*WatchPath{1: {Path: "/watch"}, 2: {Path: "/watch/child"}}, trie: newPathTrieNode()}
+	p.rebuildTrieLocked()
+	trie := p.trie
+	require.False(t, w.handleWatchRemovalEvents(p, &unix.InotifyEvent{Wd: 2, Mask: unix.IN_DELETE_SELF}, "/watch/child"))
+	require.Equal(t, map[int]*WatchPath{1: {Path: "/watch"}}, p.wds)
+	require.Equal(t, -1, p.trie.findNode("/watch/child").wd)
+	require.Same(t, trie, p.trie, "one deleted directory must not rebuild the index of all watches")
+}
+
 func TestInotifyOverflowRebuildsDirectoryCoverage(t *testing.T) {
 	root := t.TempDir()
 	old := filepath.Join(root, "old")

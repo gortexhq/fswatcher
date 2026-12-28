@@ -13,6 +13,7 @@ Notable changes are recorded here starting with version 2.0.0. Earlier release n
 
 ### Performance
 
+- Handle the deletion of a directory in inotify without a pass over all watches.
 - Let a path filter leave out whole directories during a recovery scan with an optional `ShouldSkipDir` method.
 
 ## [2.1.0] - 2026-12-04

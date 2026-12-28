@@ -226,8 +226,13 @@ func (w *watcher) handleWatchRemovalEvents(p *inotify, e *unix.InotifyEvent, pat
 	}
 
 	if e.Mask&unix.IN_DELETE_SELF != 0 {
+		// A deleted directory was empty. Looking for watches below it would
+		// make the deletion of a large tree quadratic.
 		p.mu.Lock()
-		p.removeSubtreeLocked(path)
+		delete(p.wds, int(e.Wd))
+		if node := p.trie.findNode(path); node != nil && node.wd == int(e.Wd) {
+			node.wd = -1
+		}
 		p.mu.Unlock()
 	}
 	if e.Mask&unix.IN_MOVE_SELF != 0 {
