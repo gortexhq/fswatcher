@@ -103,6 +103,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 	"unsafe"
@@ -212,14 +213,14 @@ func parseGenericEventFlags(flags uint32) []EventType {
 //
 //export goHandleFSEventV2
 func goHandleFSEventV2(handle C.uintptr_t, numEvents C.size_t, cPaths **C.char, cFlags *C.FSEventStreamEventFlags, cIds *C.FSEventStreamEventId) {
-	watcherPtr, ok := watcherMap.Load(uintptr(handle))
+	fsePtr, ok := watcherMap.Load(uintptr(handle))
 	if !ok {
 		return // Watcher was unregistered, ignore event
 	}
-	w := watcherPtr.(*watcher)
+	fse := fsePtr.(*fsEvents)
 
 	// Avoid processing stale events during shutdown
-	if w.isShuttingDown.Load() {
+	if fse.w.isShuttingDown.Load() {
 		return
 	}
 
@@ -233,11 +234,12 @@ func goHandleFSEventV2(handle C.uintptr_t, numEvents C.size_t, cPaths **C.char, 
 
 	for i, cPath := range pathsSlice {
 		// Copy C data into Go memory
-		path := C.GoString(cPath)
-		flags := uint32(flagsSlice[i])
-		eventID := uint64(idsSlice[i])
-
-		w.handleDarwinEvent(path, flags, eventID, currentTime)
+		fse.enqueue(fsEvent{
+			path:  C.GoString(cPath),
+			flags: uint32(flagsSlice[i]),
+			id:    uint64(idsSlice[i]),
+			time:  currentTime,
+		})
 	}
 }
 
@@ -264,13 +266,30 @@ func (w *watcher) handleDarwinEvent(path string, flags uint32, id uint64, now ti
 //
 //export goLogStreamSuccessV2
 func goLogStreamSuccessV2(handle C.uintptr_t, cPath *C.char) {
-	watcherPtr, ok := watcherMap.Load(uintptr(handle))
+	fsePtr, ok := watcherMap.Load(uintptr(handle))
 	if !ok {
 		return
 	}
-	w := watcherPtr.(*watcher)
 	path := C.GoString(cPath)
-	w.logDebug("FSEventStream created successfully", "path", path)
+	fsePtr.(*fsEvents).w.logDebug("FSEventStream created successfully", "path", path)
+}
+
+// fsEvent is one native event, copied out of the callback.
+type fsEvent struct {
+	path  string
+	flags uint32
+	id    uint64
+	time  time.Time
+}
+
+// scanRecovers reports whether a scan of the event's directory finds the change.
+// A scan sees only entries that exist: not a removal, not the old side of a
+// rename, and not what a stream says it has dropped.
+func (e fsEvent) scanRecovers() bool {
+	const needsEvent = FSEventStreamEventFlagItemRemoved | FSEventStreamEventFlagItemRenamed |
+		FSEventStreamEventFlagRootChanged | FSEventStreamEventFlagMustScanSubDirs |
+		FSEventStreamEventFlagUserDropped | FSEventStreamEventFlagKernelDropped
+	return e.flags&needsEvent == 0
 }
 
 // fsEvents implements the platformNotifier interface using FSEvents
@@ -278,22 +297,69 @@ type fsEvents struct {
 	w       *watcher
 	streams map[string]C.FSEventStreamRef
 	mu      sync.Mutex
+
+	// The callback only fills the queue. FSEvents drops changes while a
+	// callback runs long, and a path filter can be slow.
+	queue    chan fsEvent
+	stopping <-chan struct{}
+	stopped  chan struct{}
 }
 
-// newFSEvents creates a new instance of fsEvents
-func newFSEvents(w *watcher) *fsEvents {
-	return &fsEvents{
-		w:       w,
-		streams: make(map[string]C.FSEventStreamRef),
+// newFSEvents creates a new instance of fsEvents and starts the goroutine that
+// filters its events until stopping is closed.
+func newFSEvents(w *watcher, stopping <-chan struct{}) *fsEvents {
+	f := &fsEvents{
+		w:        w,
+		streams:  make(map[string]C.FSEventStreamRef),
+		queue:    make(chan fsEvent, max(w.bufferSize, DefaultBufferSize)),
+		stopping: stopping,
+		stopped:  make(chan struct{}),
+	}
+	go f.run()
+	return f
+}
+
+// enqueue hands an event to the filtering goroutine. When the queue is full, a
+// change that a scan can find turns into a scan of its directory. Every other
+// event waits for space, so that a removal is never lost.
+func (f *fsEvents) enqueue(event fsEvent) {
+	select {
+	case f.queue <- event:
+		return
+	default:
+	}
+	if event.scanRecovers() {
+		dir := event.path
+		if watch := f.w.findMostSpecificWatchPath(dir); event.flags&FSEventStreamEventFlagItemIsDir == 0 && (watch == nil || watch.Path != dir) {
+			dir = filepath.Dir(dir)
+		}
+		f.w.queueScan(dir)
+		return
+	}
+	select {
+	case f.queue <- event:
+	case <-f.stopping:
+	}
+}
+
+func (f *fsEvents) run() {
+	defer close(f.stopped)
+	for {
+		select {
+		case <-f.stopping:
+			return
+		case event := <-f.queue:
+			f.w.handleDarwinEvent(event.path, event.flags, event.id, event.time)
+		}
 	}
 }
 
 // startPlatform initializes the FSEvents backend for macOS
 func (w *watcher) startPlatform(ctx context.Context) (<-chan struct{}, error) {
 	w.handle = uintptr(unsafe.Pointer(w))
-	watcherMap.Store(w.handle, w)
 
-	fse := newFSEvents(w)
+	fse := newFSEvents(w, ctx.Done())
+	watcherMap.Store(w.handle, fse)
 	w.streams = make(map[string]any)
 	w.streams["platform"] = fse
 
@@ -317,6 +383,7 @@ func (w *watcher) startPlatform(ctx context.Context) (<-chan struct{}, error) {
 		}
 		fse.streams = make(map[string]C.FSEventStreamRef) // Clear the map
 
+		<-fse.stopped
 		close(platformIsDone)
 	}()
 

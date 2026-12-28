@@ -4,6 +4,11 @@ Notable changes are recorded here starting with version 2.0.0. Earlier release n
 
 ## [Unreleased]
 
+### Fixed
+
+- Filter FSEvents changes outside the native callback, so that a slow path filter does not make macOS drop changes. When the queue in between is full, changed files are recovered by a scan of their directory, and removals and renames wait for space.
+- Limit the directories that wait for a recovery scan. A burst below one directory becomes one scan of that directory.
+
 ### Performance
 
 - Let a path filter leave out whole directories during a recovery scan with an optional `ShouldSkipDir` method.

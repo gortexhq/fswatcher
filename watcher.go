@@ -649,6 +649,49 @@ func (w *watcher) sendToChannel(event WatchEvent) {
 	}
 }
 
+// maxPendingScans bounds the directories that wait for a scan.
+//
+//nolint:unused // Used by FSEvents overflow recovery on macOS with CGO.
+const maxPendingScans = 64
+
+// addPendingScan adds a directory to a set in which no entry lies below another.
+//
+//nolint:unused // Used by FSEvents overflow recovery on macOS with CGO.
+func addPendingScan(scans map[string]struct{}, path string) {
+	if _, exists := scans[path]; exists {
+		return
+	}
+	for pending := range scans {
+		if isSubpath(pending, path) {
+			return
+		}
+		if isSubpath(path, pending) {
+			delete(scans, pending)
+		}
+	}
+	scans[path] = struct{}{}
+}
+
+// limitPendingScansLocked replaces the pending directories with their parents,
+// never above a watched root, until few enough are left. A burst below one
+// directory ends as a scan of that directory. The caller must hold scanMu.
+//
+//nolint:unused // Used by FSEvents overflow recovery on macOS with CGO.
+func (w *watcher) limitPendingScansLocked() {
+	for lifted := true; lifted && len(w.scanPending) > maxPendingScans; {
+		lifted = false
+		parents := make(map[string]struct{})
+		for pending := range w.scanPending {
+			if watch := w.findMostSpecificWatchPath(pending); watch != nil && watch.Path != pending {
+				pending = filepath.Dir(pending)
+				lifted = true
+			}
+			addPendingScan(parents, pending)
+		}
+		w.scanPending = parents
+	}
+}
+
 // queueScan coalesces FSEvents recovery scans and registers them with shutdown.
 //
 //nolint:unused // Called by the macOS FSEvents backend when CGO is enabled.
@@ -661,15 +704,8 @@ func (w *watcher) queueScan(path string) {
 	if w.scanPending == nil {
 		w.scanPending = make(map[string]struct{})
 	}
-	for pending := range w.scanPending {
-		if pending == path || isSubpath(pending, path) {
-			return
-		}
-		if isSubpath(path, pending) {
-			delete(w.scanPending, pending)
-		}
-	}
-	w.scanPending[path] = struct{}{}
+	addPendingScan(w.scanPending, path)
+	w.limitPendingScansLocked()
 	if w.scanWorker {
 		return
 	}
