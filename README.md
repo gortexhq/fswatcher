@@ -1,3 +1,26 @@
+> ## This is a fork
+>
+> This is `github.com/gortexhq/fswatcher/v2`, a fork of
+> [sgtdi/fswatcher](https://github.com/sgtdi/fswatcher) at **v2.1.0**,
+> maintained for [Gortex](https://github.com/zzet/gortex). The license is
+> upstream's, unchanged.
+>
+> What differs:
+>
+> * The module path is `github.com/gortexhq/fswatcher/v2`, so it can be
+>   required without a `replace` line.
+> * Windows: the next `ReadDirectoryChangesW` is issued before the path filters
+>   see the last one, so a slow filter no longer makes Windows drop changes.
+> * macOS: the path filters run outside the FSEvents callback. When the queue in
+>   between is full, removals and renames wait for space instead of getting
+>   lost, and the number of waiting recovery scans is limited.
+> * Recovery scans leave out directories that a path filter excludes, through an
+>   optional `ShouldSkipDir` method.
+> * Linux: a queue overflow is reported after the watches have been rebuilt, and
+>   the deletion of a directory no longer visits every watch.
+>
+> The work is on the `gortex` branch. The rest of this file is upstream's.
+
 [![Go Reference](https://pkg.go.dev/badge/github.com/sgtdi/fswatcher/v2.svg)](https://pkg.go.dev/github.com/sgtdi/fswatcher/v2)
 [![Go quality](https://github.com/sgtdi/fswatcher/actions/workflows/quality.yml/badge.svg)](https://github.com/sgtdi/fswatcher/actions/workflows/quality.yml)
 [![CI](https://github.com/sgtdi/fswatcher/actions/workflows/ci-test.yml/badge.svg)](https://github.com/sgtdi/fswatcher/actions/workflows/ci-test.yml)
