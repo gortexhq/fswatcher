@@ -1,4 +1,4 @@
-module github.com/sgtdi/fswatcher/v2
+module github.com/gortexhq/fswatcher/v2
 
 go 1.27.0
 

@@ -84,7 +84,7 @@ Most Go file watchers give you raw OS events—which means duplicate events and 
 To add FSWatcher to your project, use `go get`:
 
 ```sh
-go get github.com/sgtdi/fswatcher/v2
+go get github.com/gortexhq/fswatcher/v2
 ```
 
 ```go
@@ -98,7 +98,7 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/sgtdi/fswatcher/v2"
+	"github.com/gortexhq/fswatcher/v2"
 )
 
 func main() {
@@ -300,7 +300,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/sgtdi/fswatcher/v2"
+	"github.com/gortexhq/fswatcher/v2"
 )
 
 func main() {

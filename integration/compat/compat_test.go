@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	v2 "github.com/gortexhq/fswatcher/v2"
 	v1 "github.com/sgtdi/fswatcher"
-	v2 "github.com/sgtdi/fswatcher/v2"
 )
 
 func TestVersionsCanWatchConcurrently(t *testing.T) {
