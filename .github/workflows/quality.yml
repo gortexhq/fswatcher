@@ -2,7 +2,7 @@ name: Go quality
 
 on:
   push:
-    branches: [main, dev, 'feature/**', 'feat/**', 'fix/**', 'chore/**']
+    branches: [main, dev, 'feature/**', 'feat/**', 'fix/**', 'chore/**', gortex]
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
