@@ -16,9 +16,9 @@
 >   lost, and the number of waiting recovery scans is limited.
 > * Recovery scans leave out directories that a path filter excludes, through an
 >   optional `ShouldSkipDir` method.
-> * Linux: a queue overflow is reported after the watches have been rebuilt, the
->   rebuild no longer overflows the queue again, and the deletion of a directory
->   no longer visits every watch.
+> * Linux: a queue overflow is reported after the watches have been rebuilt,
+>   removing the watches for the rebuild no longer overflows the queue again,
+>   and the deletion of a directory no longer visits every watch.
 >
 > The work is on the `gortex` branch. The rest of this file is upstream's.
 
